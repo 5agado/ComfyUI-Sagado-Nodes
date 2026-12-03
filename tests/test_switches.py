@@ -79,5 +79,26 @@ class MultiSwitchTests(unittest.TestCase):
                 sources[f"on_{inactive}_1"].assert_not_called()
 
 
+class UtilityNodeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / "nodes" / "nodes.py"
+        spec = importlib.util.spec_from_file_location("utility_nodes_under_test2", path)
+        cls.module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"torch": types.ModuleType("torch"), "comfy": types.ModuleType("comfy")}):
+            spec.loader.exec_module(cls.module)
+
+    def test_step_every_n_increments_seed_every_n_indices(self):
+        node = self.module.StepEveryNNode()
+        self.assertEqual([node.step_seed(100, 3, i)[0] for i in range(7)], [100, 100, 100, 101, 101, 101, 102])
+
+    def test_text_template_keeps_literal_braces_and_rejects_undefined_inputs(self):
+        node = self.module.TextTemplate()
+        self.assertEqual(node.render_template(1, '{"a": {input_1}} {} {x.y}', input_1="v"),
+                         ('{"a": v} {} {x.y}',))
+        with self.assertRaises(ValueError):
+            node.render_template(1, "{input_2}", input_1="v")
+
+
 if __name__ == "__main__":
     unittest.main()

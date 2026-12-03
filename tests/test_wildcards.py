@@ -91,6 +91,17 @@ class WildcardMetadataTests(unittest.TestCase):
         self.assertEqual(result["ui"]["populated_text"], [text])
         self.assertEqual(result["ui"]["mode"], ["populate"])
 
+    def test_fractional_weights_select_single_option(self):
+        for seed in range(10):
+            self.assertIn(self.wildcards.process("{0.5::a|0.3::b}", seed), ("a", "b"))
+
+    def test_zero_weights_and_empty_wildcards_do_not_crash(self):
+        self.wildcards.wildcard_dict["empty"] = []
+        self.wildcards.wildcard_dict["zeros"] = ["0::a", "0::b"]
+        self.assertEqual(self.wildcards.process("x__empty__y", 1), "xy")
+        self.assertIn(self.wildcards.process("__zeros__", 1), ("a", "b"))
+        self.assertIn(self.wildcards.process("{0::a|0::b}", 1), ("a", "b"))
+
     def test_linked_text_saves_current_result_on_consecutive_runs(self):
         previous = "previous run"
         for text in ("first __colors__", "second __colors__"):

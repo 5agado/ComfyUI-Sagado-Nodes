@@ -2,6 +2,7 @@ import sys
 import subprocess
 import tempfile
 import json
+import re
 import numpy as np
 from pathlib import Path
 import torch
@@ -334,7 +335,7 @@ class StepEveryNNode:
     def step_seed(self, seed, increment_every_n, current_index):
         # Calculate the offset based on integer division
         # Example: if N=3, seed increases at index 3, 6, 9...
-        modified_seed = current_index + (seed // increment_every_n)
+        modified_seed = seed + (current_index // max(1, increment_every_n))
 
         return (modified_seed,)
 
@@ -492,11 +493,14 @@ class TextTemplate:
 
     def render_template(self, inputcount, template, **kwargs):
         values = {f"input_{i}": kwargs.get(f"input_{i}") or "" for i in range(1, inputcount + 1)}
-        try:
-            result = template.format(**values)
-        except KeyError as e:
-            raise ValueError(f"Template references undefined placeholder: {e}")
-        return (result,)
+        # Only {input_N} placeholders are substituted; any other braces stay literal.
+        def substitute(match):
+            key = match.group(1)
+            if key not in values:
+                raise ValueError(f"Template references undefined placeholder: '{key}'")
+            return values[key]
+
+        return (re.sub(r"\{(input_\d+)\}", substitute, template),)
 
 
 class StringSplitter:

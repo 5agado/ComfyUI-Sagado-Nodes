@@ -139,7 +139,6 @@ class LlamaCppRequestTests(LLMNodeTestCase):
             {"image_path": "https://example.invalid/image.jpg"},
             {"image_path": "file://server-image.png"},
             {"image_path": "data:image/png;base64,cG5n"},
-            {"image_base64": "cG5n"},
             {"image_base64": "data:image/jpeg;base64,anBlZw=="},
         ]
         for images in cases:
@@ -150,6 +149,10 @@ class LlamaCppRequestTests(LLMNodeTestCase):
                     "type": "image_url",
                     "image_url": {"url": expected_url},
                 })
+
+    def test_raw_base64_is_sent_as_data_uri(self):
+        payload = self.request(image_base64="cG5n")
+        self.assertEqual(payload["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n")
 
     def test_invalid_or_missing_local_images_fail_before_http_request(self):
         with tempfile.TemporaryDirectory() as directory:

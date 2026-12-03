@@ -190,7 +190,10 @@ def process(text, seed=None):
                 adjusted_probabilities.append(config_value)
                 total_prob += config_value
 
-            normalized_probabilities = [p / total_prob for p in adjusted_probabilities]
+            if total_prob <= 0:
+                adjusted_probabilities = [1] * len(options)
+                total_prob = len(options)
+            normalized_probabilities = [p / total_prob for p in adjusted_probabilities] if options else []
 
             if select_range is None:
                 select_count = 1
@@ -208,7 +211,9 @@ def process(text, seed=None):
 
                 select_count = calc_count(calc_max(len(options), select_range[1]), select_range[0], random_gen)
 
-            if select_count > len(options) or total_prob < 1:
+            if not options:
+                selected_items = []
+            elif select_count > len(options):
                 random_gen.shuffle(options)
                 selected_items = options
             else:
@@ -230,7 +235,11 @@ def process(text, seed=None):
             keyword = wildcard_normalize(match.lower())
             options = get_wildcard_value(keyword)
 
-            if options is not None:
+            if options is not None and len(options) == 0:
+                replacements_found = True
+                string = string.replace(f"__{match}__", "", 1)
+
+            elif options is not None:
                 adjusted_probabilities = []
                 total_prob = 0
                 for option in options:
@@ -238,6 +247,9 @@ def process(text, seed=None):
                     config_value = float(parts[0].strip()) if len(parts) == 2 and is_numeric_string(parts[0].strip()) else 1
                     adjusted_probabilities.append(config_value)
                     total_prob += config_value
+                if total_prob <= 0:
+                    adjusted_probabilities = [1] * len(options)
+                    total_prob = len(options)
                 normalized_probabilities = [p / total_prob for p in adjusted_probabilities]
                 selected_item = random_gen.choice(options, p=normalized_probabilities, replace=False)
                 replacement = re.sub(r'^\s*[0-9.]+::', '', selected_item, count=1)

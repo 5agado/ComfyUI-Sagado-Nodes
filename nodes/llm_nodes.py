@@ -61,6 +61,9 @@ class OllamaNode:
 def get_ollama_response(model_name: str, prompt: str, image_path: str = None, image_base64 = None,
                         temperature = 0.7, max_tokens=1024, enable_thinking=True, **llm_options):
     import ollama
+    # Ollama expects raw base64, so accept data URIs too
+    if image_base64 and image_base64.startswith("data:") and "," in image_base64:
+        image_base64 = image_base64.split(",", 1)[1]
     try :
         response = ollama.chat(
             model=model_name,
@@ -143,6 +146,8 @@ def get_llama_cpp_response(prompt: str, server_url: str,
     messages = []
     user_content = [{"type": "text", "text": prompt}]
     image_url = image_path or image_base64
+    if not image_path and image_base64 and not image_base64.startswith("data:"):
+        image_url = f"data:image/png;base64,{image_base64}"
     if image_path and not image_path.lower().startswith(("http://", "https://", "data:", "file://")):
         image_bytes = Path(image_path).read_bytes()
         with Image.open(io.BytesIO(image_bytes)) as image:
@@ -230,13 +235,14 @@ class CallLLMAPINode:
         else:
             content = prompt
 
+        kwargs = {"max_output_tokens": max_tokens} if max_tokens > 0 else {}
         try:
             response = client.responses.create(
                 model=model_name,
                 reasoning={"effort": reasoning_effort},
                 input=content,
                 store=False,
-                max_output_tokens=max_tokens,
+                **kwargs,
             )
         except Exception as e:
             print(f"Error calling LLM API: {e}")
@@ -258,7 +264,7 @@ class ImageToPNGDataURINode:
     RETURN_NAMES = ("data_uri", "base64_string")
     CATEGORY = "Sagado-Nodes/llm"
     FUNCTION = "encode_to_png_uri"
-    DESCRIPTION = "Converts a ComfyUI image to a PNG Data URI (data:image/png;base64,...)."
+    DESCRIPTION = "Converts the first image of a ComfyUI image batch to a PNG Data URI (data:image/png;base64,...)."
 
     def encode_to_png_uri(self, image):
         img_tensor = image[0]
