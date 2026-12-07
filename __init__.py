@@ -1,16 +1,19 @@
 from .nodes.nodes import *
 from .nodes.llm_nodes import OllamaNode, GetLlamaCppResponseNode, ImageToPNGDataURINode, CallLLMAPINode
 from .nodes.wildcards import WildcardProcessor
+from .nodes.load_image_crop import LoadImageCrop
 
 WEB_DIRECTORY = "./web"
 
 NODE_CLASS_MAPPINGS = {
     "SGD_Wildcard_Processor": WildcardProcessor,
+    "SGD_Load_Image_Crop": LoadImageCrop,
     "SGD_Image_Loader": ImageLoaderNode,
     "SGD_Get_Num_Frames": GetNumFramesNode,
     "SGD_Get_Resolution": GetResolutionNode,
     "SGD_Video_Loader": VideoLoaderNode,
     "SGD_Text_Loader": TextLoaderNode,
+    "SGD_Load_Latent": LatentLoaderNode,
     "SGD_Video_Thumbnail_Grid": VideoThumbnailGridNode,
     "SGD_Film_Grain": FilmGrainNode,
     "SGD_Step_Every_N": StepEveryNNode,
@@ -27,11 +30,13 @@ NODE_CLASS_MAPPINGS = {
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "SGD_Wildcard_Processor": "Wildcard Processor",
+    "SGD_Load_Image_Crop": "Load Image (Crop)",
     "SGD_Image_Loader": "Image Loader",
     "SGD_Get_Num_Frames": "Get Num Frames",
     "SGD_Get_Resolution": "Get Resolution",
     "SGD_Video_Loader": "Video Loader",
     "SGD_Text_Loader": "Text Loader",
+    "SGD_Load_Latent": "Load Latent",
     "SGD_Video_Thumbnail_Grid": "Video Thumbnail Grid",
     "SGD_Film_Grain": "Film Grain",
     "SGD_Step_Every_N": "Step Every N",

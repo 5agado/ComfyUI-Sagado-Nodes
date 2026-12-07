@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import subprocess
 import tempfile
@@ -217,6 +218,70 @@ class TextLoaderNode:
                 raise e
             return text, str(file_path)
         return "", str(file_path)
+
+
+class LatentLoaderNode:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "folder_path": ("STRING", {"default": ""}),
+            },
+            "optional": {
+                "file_idx": ("INT", {"default": 0, "min": 0, "control_after_generate": True}),
+                "random_idx": ("BOOLEAN", {"default": False}),
+                "sort_by": (["name", "date", "shuffle"], {"default": "date"}),
+                "reverse": ("BOOLEAN", {"default": False}),
+                "seed": ("INT", {"default": 42}),
+                "prefix": ("STRING", {"default": ""}),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT", "STRING")
+    RETURN_NAMES = ("latent", "file_path")
+    CATEGORY = "Sagado-Nodes"
+    FUNCTION = "load_latent"
+    DESCRIPTION = "Load latent files (.latent) from a folder (defaults to ComfyUI input directory) with index, sorting, and prefix controls."
+
+    @classmethod
+    def _resolve_latent_path(cls, folder_path, file_idx, random_idx, sort_by, reverse, seed, prefix=""):
+        target_dir = folder_path.strip() if isinstance(folder_path, str) else ""
+        if not target_dir:
+            import folder_paths
+            target_dir = folder_paths.get_input_directory()
+        return get_media(
+            target_dir,
+            file_idx,
+            random_idx,
+            seed,
+            exts=["latent"],
+            sort_by=sort_by,
+            reverse=reverse,
+            prefix=prefix,
+        )
+
+    def load_latent(self, folder_path="", file_idx=0, random_idx=False, sort_by="date", reverse=False, seed=42, prefix=""):
+        import safetensors.torch
+
+        file_path = self._resolve_latent_path(folder_path, file_idx, random_idx, sort_by, reverse, seed, prefix)
+        latent = safetensors.torch.load_file(file_path, device="cpu")
+        multiplier = 1.0
+        if "latent_format_version_0" not in latent:
+            multiplier = 1.0 / 0.18215
+        samples = {"samples": latent["latent_tensor"].float() * multiplier}
+        return samples, str(file_path)
+
+    @classmethod
+    def IS_CHANGED(cls, folder_path="", file_idx=0, random_idx=False, sort_by="date", reverse=False, seed=42, prefix=""):
+        try:
+            file_path = cls._resolve_latent_path(folder_path, file_idx, random_idx, sort_by, reverse, seed, prefix)
+        except Exception:
+            return float("NaN")
+        m = hashlib.sha256()
+        with open(file_path, "rb") as f:
+            m.update(f.read())
+        m.update(file_path.encode("utf-8"))
+        return m.digest().hex()
 
 
 class VideoThumbnailGridNode:
