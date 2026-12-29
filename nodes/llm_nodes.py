@@ -86,6 +86,9 @@ def get_ollama_response(model_name: str, prompt: str, image_path: str = None, im
         raise e
     return response
 
+LLAMA_CPP_REASONING_EFFORTS = ["default", "none", "low", "medium", "high", "xhigh"]
+
+
 class GetLlamaCppResponseNode:
     @classmethod
     def INPUT_TYPES(cls):
@@ -94,7 +97,7 @@ class GetLlamaCppResponseNode:
                 "prompt": ("STRING", {"default": "", "multiline": True}),
                 "server_url": ("STRING", {"default": "http://127.0.0.1:8080"}),
                 "temperature": ("FLOAT", {"default": 0.7, "min": 0.0, "max": 2.0, "step": 0.1}),
-                "think": ("BOOLEAN", {"default": False}),
+                "reasoning_effort": (LLAMA_CPP_REASONING_EFFORTS, {"default": "default"}),
                 "max_tokens": ("INT", {"default": 2048, "min": -1, "max": 32000, "step": 256}),
                 "top_p": ("FLOAT", {"default": 0.95, "min": 0.0, "max": 1.0, "step": 0.05}),
                 "top_k": ("INT", {"default": 20, "min": 0, "max": 200, "step": 1}),
@@ -104,32 +107,39 @@ class GetLlamaCppResponseNode:
                 "seed": ("INT", {"default": 42}),
             },
             "optional": {
+                "reasoning_budget_tokens": ("INT", {"default": -1, "min": -1, "max": 131072, "step": 128}),
                 "image_path": ("STRING", {"default": ""}),
                 "image_base64": ("STRING", {"default": ""}),
             }
         }
 
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("response",)
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("response", "reasoning")
 
     CATEGORY = "Sagado-Nodes/llm"
     FUNCTION = "get_response"
     DESCRIPTION = "Get response from the provided llama.cpp server"
 
-    def get_response(self, prompt, server_url, temperature, think, max_tokens, top_p, top_k, min_p,
-                     repeat_penalty, presence_penalty, seed, image_path="", image_base64=""):
+    def get_response(self, prompt, server_url, temperature, reasoning_effort, max_tokens, top_p, top_k, min_p,
+                     repeat_penalty, presence_penalty, seed, reasoning_budget_tokens=-1,
+                     image_path="", image_base64=""):
         response = get_llama_cpp_response(
             prompt=prompt, server_url=server_url, temperature=temperature,
-            think=think, max_tokens=max_tokens, top_p=top_p, top_k=top_k,
+            reasoning_effort=reasoning_effort, max_tokens=max_tokens, top_p=top_p, top_k=top_k,
             min_p=min_p, repeat_penalty=repeat_penalty, presence_penalty=presence_penalty,
-            seed=seed, image_path=image_path or None, image_base64=image_base64 or None
+            seed=seed, reasoning_budget_tokens=reasoning_budget_tokens,
+            image_path=image_path or None, image_base64=image_base64 or None
         )
-        return (str(response['message']['content']),)
+        message = response.get("message") or {}
+        content = message.get("content")
+        reasoning = message.get("reasoning_content")
+        return ("" if content is None else str(content), "" if reasoning is None else str(reasoning))
 
 
 def get_llama_cpp_response(prompt: str, server_url: str,
-                           temperature, think, max_tokens, top_p, top_k, min_p,
+                           temperature, reasoning_effort, max_tokens, top_p, top_k, min_p,
                            repeat_penalty, presence_penalty, seed,
+                           reasoning_budget_tokens: int = -1,
                            image_path: str = None, image_base64=None):
     base_url = server_url.rstrip('/')
     url = f"{base_url}/v1/chat/completions"
@@ -143,8 +153,6 @@ def get_llama_cpp_response(prompt: str, server_url: str,
     }
 
     # Build messages
-    messages = []
-    user_content = [{"type": "text", "text": prompt}]
     image_url = image_path or image_base64
     if not image_path and image_base64 and not image_base64.startswith("data:"):
         image_url = f"data:image/png;base64,{image_base64}"
@@ -157,8 +165,13 @@ def get_llama_cpp_response(prompt: str, server_url: str,
         encoded_image = base64.b64encode(image_bytes).decode("ascii")
         image_url = f"data:{mime_type};base64,{encoded_image}"
     if image_url:
-        user_content.append({"type": "image_url", "image_url": {"url": image_url}})
-    messages.append({"role": "user", "content": user_content})
+        user_content = [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": image_url}},
+        ]
+    else:
+        user_content = prompt
+    messages = [{"role": "user", "content": user_content}]
 
     payload = {
         "model": "llama-cpp-model", # llama-server completely ignores this
@@ -166,9 +179,12 @@ def get_llama_cpp_response(prompt: str, server_url: str,
         "temperature": temperature,
         "seed": seed,
         "stream": False,
-        "chat_template_kwargs": {"enable_thinking": think},
         **llm_options,
     }
+    if reasoning_effort and reasoning_effort != "default":
+        payload["reasoning_effort"] = reasoning_effort
+    if reasoning_budget_tokens is not None and reasoning_budget_tokens >= 0:
+        payload["reasoning_budget_tokens"] = reasoning_budget_tokens
     if max_tokens > 0:
         payload["max_tokens"] = max_tokens
 
@@ -180,7 +196,10 @@ def get_llama_cpp_response(prompt: str, server_url: str,
         content = res_data["choices"][0]
         return content
     except requests.exceptions.RequestException as e:
-        error_msg = f"Failed to connect to llama.cpp server at {url}. Error: {str(e)}"
+        detail = ""
+        if getattr(e, "response", None) is not None and e.response.text:
+            detail = f" Response: {e.response.text}"
+        error_msg = f"Failed to connect to llama.cpp server at {url}. Error: {str(e)}{detail}"
         print(f"[LocalLlamaCppVisionNode] {error_msg}")
         raise Exception(error_msg)
 

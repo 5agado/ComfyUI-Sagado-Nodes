@@ -83,7 +83,7 @@ class LlamaCppRequestTests(LLMNodeTestCase):
             "prompt": "Describe the image",
             "server_url": "http://example.invalid:8080/",
             "temperature": 0.7,
-            "think": False,
+            "reasoning_effort": "default",
             "max_tokens": 512,
             "top_p": 0.95,
             "top_k": 20,
@@ -94,31 +94,58 @@ class LlamaCppRequestTests(LLMNodeTestCase):
         }
         return {**inputs, **overrides}
 
-    def request(self, expected_response="image description", **overrides):
+    def request(self, expected_response="image description", expected_reasoning="", **overrides):
         result = self.node.get_response(**self.inputs(**overrides))
-        self.assertEqual(result, (expected_response,))
+        self.assertEqual(result, (expected_response, expected_reasoning))
         return self.post.call_args.kwargs["json"]
 
-    def test_thinking_is_forwarded_without_changing_text_request_options(self):
-        for think in (False, True):
-            with self.subTest(think=think):
-                payload = self.request(think=think)
-                self.assertEqual(payload, {
-                    "model": "llama-cpp-model",
-                    "messages": [{"role": "user", "content": [{"type": "text", "text": "Describe the image"}]}],
-                    "temperature": 0.7,
-                    "seed": 42,
-                    "stream": False,
-                    "chat_template_kwargs": {"enable_thinking": think},
-                    "top_p": 0.95,
-                    "top_k": 20,
-                    "min_p": 0.05,
-                    "repeat_penalty": 1.0,
-                    "presence_penalty": 0.0,
-                    "max_tokens": 512,
-                })
+    def test_reasoning_effort_is_forwarded_or_omitted_for_default(self):
+        base_payload = {
+            "model": "llama-cpp-model",
+            "messages": [{"role": "user", "content": "Describe the image"}],
+            "temperature": 0.7,
+            "seed": 42,
+            "stream": False,
+            "top_p": 0.95,
+            "top_k": 20,
+            "min_p": 0.05,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "max_tokens": 512,
+        }
+        for effort in ("default", "none", "low", "medium", "high", "xhigh"):
+            with self.subTest(reasoning_effort=effort):
+                payload = self.request(reasoning_effort=effort)
+                expected = dict(base_payload)
+                if effort != "default":
+                    expected["reasoning_effort"] = effort
+                self.assertEqual(payload, expected)
                 self.assertEqual(self.post.call_args.args, ("http://example.invalid:8080/v1/chat/completions",))
                 self.assertEqual(self.post.call_args.kwargs["timeout"], 360)
+
+    def test_http_error_includes_server_response_body(self):
+        err_response = Mock(text='{"error":{"message":"invalid reasoning_effort"}}')
+        http_err = self.module.requests.HTTPError("400 Client Error", response=err_response)
+        self.response.raise_for_status.side_effect = http_err
+        with self.assertRaises(Exception) as ctx:
+            self.node.get_response(**self.inputs())
+        self.assertIn("invalid reasoning_effort", str(ctx.exception))
+
+    def test_reasoning_budget_tokens_only_sent_when_non_negative(self):
+        self.assertNotIn("reasoning_budget_tokens", self.request(reasoning_budget_tokens=-1))
+        self.assertEqual(self.request(reasoning_budget_tokens=0)["reasoning_budget_tokens"], 0)
+        self.assertEqual(self.request(reasoning_budget_tokens=1024)["reasoning_budget_tokens"], 1024)
+
+    def test_reasoning_content_and_null_content_outputs(self):
+        self.response.json.return_value = {
+            "choices": [{"message": {"content": "final answer", "reasoning_content": "step by step"}}]
+        }
+        self.request(expected_response="final answer", expected_reasoning="step by step")
+
+        self.response.json.return_value = {
+            "choices": [{"message": {"content": None, "reasoning_content": "ran out of tokens"}}]
+        }
+        self.request(expected_response="", expected_reasoning="ran out of tokens")
 
     def test_local_images_are_encoded_with_detected_mime_type_and_take_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
