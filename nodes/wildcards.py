@@ -343,7 +343,14 @@ class WildcardProcessor:
                     {"default": WILDCARD_CHOOSER_PLACEHOLDER},
                 ),
                 "mode": (["populate", "reproduce"], {"default": "populate"}),
-                "populated_text": ("STRING", {"multiline": True, "dynamicPrompts": False}),
+                "populated_text": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "dynamicPrompts": False,
+                        "placeholder": "Resolved text (populated before execution)",
+                    },
+                ),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",

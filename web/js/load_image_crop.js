@@ -101,7 +101,10 @@ app.registerExtension({
 
         hideWidget(cropDataWidget);
 
-        // Prevent ComfyUI's built-in image_upload preview from drawing a duplicate image,
+        // Suppress ComfyUI Nodes 2.0's built-in <NodeContent> image preview below widgets.
+        node.hideOutputImages = true;
+
+        // Prevent ComfyUI's legacy canvas image_upload preview from drawing a duplicate image,
         // and sync our preview if upload/paste/drag-drop updates imageWidget.value directly.
         Object.defineProperty(node, "imgs", {
             configurable: true,
@@ -563,6 +566,7 @@ app.registerExtension({
         const origConfigure = node.onConfigure;
         node.onConfigure = function (info) {
             origConfigure?.apply(this, [info]);
+            this.hideOutputImages = true;
             loadPreview(imageWidget.value, { resetOnLoad: false });
         };
 
