@@ -13,17 +13,31 @@ function syncChooserOptions(node) {
 	if (!options) return;
 	const chooser = node.widgets?.find(w => w.name === "wildcard_chooser");
 	if (chooser?.options) {
-		chooser.options.values = options;
+		const nextOptions = Object.defineProperties(
+			{},
+			Object.getOwnPropertyDescriptors(chooser.options),
+		);
+		nextOptions.values = options;
+		chooser.options = nextOptions;
+		app.graph?.setDirtyCanvas(true, false);
 	}
 }
 
 function setWidgetValue(node, name, value) {
 	const w = node.widgets?.find(w => w.name === name);
 	if (!w) return;
+	const prev = w.value;
 	w.value = value;
-	if (w.inputEl) w.inputEl.value = value;
-	if (typeof w.callback === "function") {
+	const isDomWidget = Boolean(w.inputEl || w.element);
+	if (w.inputEl && w.inputEl.value !== value) {
+		w.inputEl.value = value;
+	}
+	// DOM widgets invoke w.callback inside their value setter; non-DOM widgets do not.
+	if (!isDomWidget && typeof w.callback === "function") {
 		w.callback(value, app.canvas, node);
+	}
+	if (prev !== value && typeof node.onWidgetChanged === "function") {
+		node.onWidgetChanged(w.name, value, prev, w);
 	}
 	app.graph?.setDirtyCanvas(true, false);
 }
@@ -129,34 +143,69 @@ app.registerExtension({
 		attachCursorTracking();
 		requestAnimationFrame(attachCursorTracking);
 
-		chooserWidget.callback = (value) => {
-			if (!value || value === WILDCARD_LABEL) return;
+		const origChooserCallback = chooserWidget.callback;
+		const origOnWidgetChanged = node.onWidgetChanged;
+		let isHandlingSelection = false;
 
-			const current = textWidget.value ?? "";
-			const el = getTextEl();
-			const start = node._cursor_start;
-			const end = node._cursor_end;
-
-			if (el && start !== null && end !== null && typeof el.setSelectionRange === "function") {
-				const before = current.slice(0, start);
-				const after = current.slice(end);
-				setWidgetValue(node, "text", before + value + after);
-				const newPos = start + value.length;
-				el.focus();
-				el.setSelectionRange(newPos, newPos);
-				node._cursor_start = newPos;
-				node._cursor_end = newPos;
-			} else {
-				const nextValue = current !== "" ? `${current}, ${value}` : value;
-				setWidgetValue(node, "text", nextValue);
+		const resetChooser = (prevValue) => {
+			const prev = prevValue ?? chooserWidget.value;
+			chooserWidget.value = WILDCARD_LABEL;
+			if (typeof origChooserCallback === "function") {
+				origChooserCallback.call(chooserWidget, WILDCARD_LABEL, app.canvas, node);
 			}
+			if (prev !== WILDCARD_LABEL && typeof origOnWidgetChanged === "function") {
+				origOnWidgetChanged.call(node, chooserWidget.name, WILDCARD_LABEL, prev, chooserWidget);
+			}
+			app.graph?.setDirtyCanvas(true, false);
+		};
 
-			const resetChooser = () => {
-				chooserWidget.value = WILDCARD_LABEL;
-				app.graph?.setDirtyCanvas(true, false);
-			};
-			resetChooser();
-			queueMicrotask(resetChooser);
+		const handleWildcardSelection = (value) => {
+			if (isHandlingSelection || !value || value === WILDCARD_LABEL) return;
+			isHandlingSelection = true;
+			try {
+				const current = textWidget.value ?? "";
+				const el = getTextEl();
+				const start = node._cursor_start;
+				const end = node._cursor_end;
+
+				if (el && start !== null && end !== null && typeof el.setSelectionRange === "function") {
+					const before = current.slice(0, start);
+					const after = current.slice(end);
+					setWidgetValue(node, "text", before + value + after);
+					const newPos = start + value.length;
+					el.focus();
+					el.setSelectionRange(newPos, newPos);
+					node._cursor_start = newPos;
+					node._cursor_end = newPos;
+				} else {
+					const nextValue = current !== "" ? `${current}, ${value}` : value;
+					setWidgetValue(node, "text", nextValue);
+				}
+
+				resetChooser(value);
+				queueMicrotask(() => {
+					if (chooserWidget.value !== WILDCARD_LABEL) resetChooser();
+				});
+				requestAnimationFrame(() => {
+					if (chooserWidget.value !== WILDCARD_LABEL) resetChooser();
+				});
+			} finally {
+				isHandlingSelection = false;
+			}
+		};
+
+		chooserWidget.callback = function(value, ...args) {
+			const result = origChooserCallback?.call(this, value, ...args);
+			handleWildcardSelection(value);
+			return result;
+		};
+
+		node.onWidgetChanged = function(name, value, oldValue, widget) {
+			const result = origOnWidgetChanged?.call(this, name, value, oldValue, widget);
+			if (name === "wildcard_chooser" && chooserWidget.value === value) {
+				handleWildcardSelection(value);
+			}
+			return result;
 		};
 
 		chooserWidget.serializeValue = () => WILDCARD_LABEL;
